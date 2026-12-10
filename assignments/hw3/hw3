@@ -1,0 +1,182 @@
+import string
+from collections import Counter, defaultdict
+
+ALPHA = string.ascii_uppercase
+# תדירויות אותיות באנגלית (באחוזים), לפי סדר A-Z
+_FREQ = [8.17, 1.49, 2.78, 4.25, 12.70, 2.23, 2.02, 6.09, 6.97, 0.15, 0.77, 4.03, 2.41,
+         6.75, 7.51, 1.93, 0.10, 5.99, 6.33, 9.06, 2.76, 0.98, 2.36, 0.15, 1.97, 0.07]
+ENGLISH_FREQ = {ALPHA[i]: _FREQ[i] / 100 for i in range(26)}
+
+
+def encrypt(plaintext, key):
+    return "".join(
+        ALPHA[(ord(p) - 65 + ord(key[i % len(key)]) - 65) % 26]
+        for i, p in enumerate(plaintext)
+    )
+
+
+def decrypt(ciphertext, key):
+    return "".join(
+        ALPHA[(ord(c) - 65 - (ord(key[i % len(key)]) - 65)) % 26]
+        for i, c in enumerate(ciphertext)
+    )
+
+
+def find_repeats(ciphertext, length):
+    """מחזיר {רצף: [מיקומים]} לכל רצף באורך length שמופיע לפחות פעמיים."""
+    positions = defaultdict(list)
+    for i in range(len(ciphertext) - length + 1):
+        positions[ciphertext[i:i + length]].append(i)
+    return {seq: pos for seq, pos in positions.items() if len(pos) >= 2}
+
+
+def _ic(text):
+    """מדד חפיפה: ההסתברות ששתי אותיות אקראיות מהטקסט זהות."""
+    n = len(text)
+    if n < 2:
+        return 0.0
+    return sum(c * (c - 1) for c in Counter(text).values()) / (n * (n - 1))
+
+
+def guess_key_length(ciphertext, max_len=30):
+    """האורך הקצר ביותר שהעמודות שלו נראות כמו אנגלית (IC גבוה)."""
+    scores = {}
+    for L in range(2, max_len + 1):
+        scores[L] = sum(_ic(ciphertext[i::L]) for i in range(L)) / L
+    best = max(scores.values())
+    for L in range(2, max_len + 1):          # הקטן ביותר, לא הגדול ביותר
+        if scores[L] >= 0.85 * best:
+            return L
+
+
+def _best_shift(column):
+    """ההזזה שמביאה את התפלגות העמודה הכי קרוב לאנגלית (chi-squared)."""
+    n = len(column)
+    counts = Counter(column)
+    best_s, best_chi = 0, float("inf")
+    for s in range(26):
+        chi = 0.0
+        for letter in ALPHA:
+            observed = counts[ALPHA[(ord(letter) - 65 + s) % 26]]
+            expected = n * ENGLISH_FREQ[letter]
+            chi += (observed - expected) ** 2 / expected
+        if chi < best_chi:
+            best_s, best_chi = s, chi
+    return best_s
+
+
+def recover_key(ciphertext, key_length):
+    return "".join(ALPHA[_best_shift(ciphertext[i::key_length])] for i in range(key_length))
+
+
+def break_cipher(ciphertext):
+    key = recover_key(ciphertext, guess_key_length(ciphertext))
+    return key, decrypt(ciphertext, key)
+
+
+from collections import Counter, defaultdict
+from pathlib import Path
+import string
+
+ALPHA = string.ascii_uppercase
+# English letter frequencies (fractions), A-Z
+_FREQ = [8.17, 1.49, 2.78, 4.25, 12.70, 2.23, 2.02, 6.09, 6.97, 0.15, 0.77, 4.03, 2.41,
+         6.75, 7.51, 1.93, 0.10, 5.99, 6.33, 9.06, 2.76, 0.98, 2.36, 0.15, 1.97, 0.07]
+ENGLISH_FREQ = {ALPHA[i]: _FREQ[i] / 100 for i in range(26)}
+
+
+def load_ciphertext(path=None):
+    """Read hw3.txt and return the ciphertext as one string of letters. (Ready - do not change.)"""
+    path = Path(path) if path else Path(__file__).with_name("hw3.txt")
+    lines = [l.strip() for l in path.read_text(encoding="utf-8").splitlines()]
+    return "".join(l for l in lines if l and not l.startswith("#"))
+
+
+def encrypt(plaintext: str, key: str) -> str:
+    """Vigenere encryption.  encrypt("ATTACKATDAWN", "LEMON") == "LXFOPVEFRNHR" """
+    return "".join(
+        ALPHA[(ord(p) - 65 + ord(key[i % len(key)]) - 65) % 26]
+        for i, p in enumerate(plaintext)
+    )
+
+
+def decrypt(ciphertext: str, key: str) -> str:
+    """The inverse of encrypt."""
+    return "".join(
+        ALPHA[(ord(c) - 65 - (ord(key[i % len(key)]) - 65)) % 26]
+        for i, c in enumerate(ciphertext)
+    )
+
+
+def find_repeats(ciphertext: str, length: int = 3) -> dict[str, list[int]]:
+    """Every sequence of `length` letters that appears at least twice.
+
+    Returns {sequence: [all start positions, ascending, counted from 0]}.
+    """
+    positions = defaultdict(list)
+    for i in range(len(ciphertext) - length + 1):
+        positions[ciphertext[i:i + length]].append(i)
+    return {seq: pos for seq, pos in positions.items() if len(pos) >= 2}
+
+
+def _ic(text):
+    """Index of coincidence: probability that two random letters are equal."""
+    n = len(text)
+    if n < 2:
+        return 0.0
+    return sum(c * (c - 1) for c in Counter(text).values()) / (n * (n - 1))
+
+
+def guess_key_length(ciphertext: str, max_length: int = 12) -> int:
+    """The most likely key length between 2 and max_length.
+
+    Careful: if the real length is 5, then 10 also divides all the distances.
+    Return the shortest length that explains the text.
+    """
+    scores = {}
+    for L in range(2, max_length + 1):
+        scores[L] = sum(_ic(ciphertext[i::L]) for i in range(L)) / L
+    best = max(scores.values())
+    for L in range(2, max_length + 1):   # the smallest good length, not the maximum
+        if scores[L] >= 0.9 * best:
+            return L
+    return 2
+
+
+def _best_shift(column):
+    """The shift whose letter distribution is closest to English (chi-squared)."""
+    n = len(column)
+    counts = Counter(column)
+    best_s, best_chi = 0, float("inf")
+    for s in range(26):
+        chi = 0.0
+        for letter in ALPHA:
+            observed = counts[ALPHA[(ord(letter) - 65 + s) % 26]]
+            expected = n * ENGLISH_FREQ[letter]
+            chi += (observed - expected) ** 2 / expected
+        if chi < best_chi:
+            best_s, best_chi = s, chi
+    return best_s
+
+
+def recover_key(ciphertext: str, key_length: int) -> str:
+    """Given the key length, find the key by frequency analysis of each column."""
+    return "".join(ALPHA[_best_shift(ciphertext[i::key_length])] for i in range(key_length))
+
+
+def break_cipher(ciphertext: str) -> tuple[str, str]:
+    """Full attack with no hints. Returns (key, plaintext)."""
+    key = recover_key(ciphertext, guess_key_length(ciphertext))
+    return key, decrypt(ciphertext, key)
+
+
+if __name__ == "__main__":
+    key, plaintext = break_cipher(load_ciphertext())
+    print("key:", key)
+    print(plaintext[:200])
+
+
+
+
+
+
